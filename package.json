@@ -25,20 +25,20 @@
     "format:pages:check": "prettier --check \"src/**/*.ts\" \"status-page/src/**/*.ts\""
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^5.20261201.1",
+    "@cloudflare/workers-types": "^5.20261207.1",
     "@types/js-yaml": "^4.0.9",
     "@types/node": "^25.9.12",
-    "@typescript-eslint/parser": "^8.74.0",
+    "@typescript-eslint/parser": "^8.75.0",
     "eslint": "^10.16.0",
-    "eslint-plugin-oxlint": "^1.96.0",
-    "oxlint": "^1.96.0",
-    "prettier": "^3.10.1",
+    "eslint-plugin-oxlint": "^1.97.0",
+    "oxlint": "^1.97.0",
+    "prettier": "^3.10.2",
     "typescript": "^6.0.3",
     "vitest": "^4.1.12",
-    "wrangler": "^4.170.0"
+    "wrangler": "^4.172.1"
   },
   "dependencies": {
-    "js-yaml": "^4.3.2",
+    "js-yaml": "^4.3.3",
     "node-addon-api": "^8.9.2",
     "node-gyp": "^12.4.0"
   }
