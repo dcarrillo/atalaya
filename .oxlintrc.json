@@ -7,6 +7,8 @@
     "pedantic": "warn"
   },
   "ignorePatterns": [
+    ".agents/**",
+    ".claude/**",
     "status-page/**",
     "node_modules/**",
     "dist/**"

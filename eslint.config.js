@@ -3,7 +3,7 @@ import tsParser from '@typescript-eslint/parser';
 
 export default [
   {
-    ignores: ['status-page/**', 'node_modules/**', 'dist/**'],
+    ignores: ['.agents/**', '.claude/**', 'status-page/**', 'node_modules/**', 'dist/**'],
   },
   {
     files: ['src/**/*.ts'],
