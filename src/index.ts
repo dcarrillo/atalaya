@@ -7,13 +7,14 @@ import { parseConfig } from './config/index.js';
 import { prepareChecks } from './checker/index.js';
 import { processResults } from './processor/index.js';
 import { formatWebhookPayload } from './alert/index.js';
+import { sendEmail } from './alert/email.js';
 import { getMonitorStates, writeCheckResults, updateMonitorStates, recordAlert } from './db.js';
 import { interpolateSecrets } from './utils/interpolate.js';
 import { isBlockedURL } from './utils/ssrf.js';
 import type { Env } from './types.js';
 import type { CheckRequest } from './checker/types.js';
-import type { CheckResult } from './processor/types.js';
-import type { Config } from './config/types.js';
+import type { AlertCall, CheckResult } from './processor/types.js';
+import type { Config, EmailAlert, WebhookAlert } from './config/types.js';
 
 const worker = {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
@@ -92,12 +93,7 @@ const worker = {
       await writeCheckResults(env.DB, actions.dbWrites);
       await updateMonitorStates(env.DB, actions.stateUpdates);
 
-      await Promise.all(
-        actions.alerts.map(async alert => {
-          const success = await sendWebhook(alert, config);
-          await recordAlert(env.DB, alert.monitorName, alert.alertType, alert.alertName, success);
-        })
-      );
+      await dispatchAlerts(actions.alerts, config, env);
 
       console.info(
         JSON.stringify({
@@ -119,6 +115,61 @@ const worker = {
 } satisfies ExportedHandler<Env>;
 
 export default worker;
+
+async function dispatchAlerts(alerts: AlertCall[], config: Config, env: Env): Promise<void> {
+  const definitions = new Map(config.alerts.map(definition => [definition.name, definition]));
+  const emails: { alert: AlertCall; definition: EmailAlert }[] = [];
+  const pendingAlerts: Promise<void>[] = [];
+  for (const alert of alerts) {
+    const definition = definitions.get(alert.alertName);
+    if (!definition) {
+      console.error(
+        JSON.stringify({
+          event: 'alert_not_found',
+          alert: alert.alertName,
+          monitor: alert.monitorName,
+        })
+      );
+      pendingAlerts.push(
+        recordAlert(env.DB, alert.monitorName, alert.alertType, alert.alertName, false)
+      );
+    } else if (definition.type === 'email') {
+      emails.push({ alert, definition });
+    } else {
+      pendingAlerts.push(
+        sendWebhook(alert, definition, config).then(success =>
+          recordAlert(env.DB, alert.monitorName, alert.alertType, alert.alertName, success)
+        )
+      );
+    }
+  }
+
+  await Promise.all([...pendingAlerts, sendEmailAlerts(emails, config, env)]);
+}
+
+async function sendEmailAlerts(
+  emails: { alert: AlertCall; definition: EmailAlert }[],
+  config: Config,
+  env: Env
+): Promise<void> {
+  // Process one email alert at a time so recipient batches don't overlap.
+  for (const { alert, definition } of emails) {
+    let success = false;
+    try {
+      success = await sendEmail(alert, definition, config, env);
+    } catch (error) {
+      console.error(
+        JSON.stringify({
+          event: 'email_dispatch_error',
+          alert: alert.alertName,
+          monitor: alert.monitorName,
+          error: error instanceof Error ? error.message : String(error),
+        })
+      );
+    }
+    await recordAlert(env.DB, alert.monitorName, alert.alertType, alert.alertName, success);
+  }
+}
 
 async function executeAllChecks(checks: CheckRequest[], env: Env): Promise<CheckResult[]> {
   const promises = checks.map(async check => executeCheck(check, env));
@@ -201,24 +252,12 @@ async function executeLocalCheck(check: CheckRequest): Promise<CheckResult> {
 }
 
 async function sendWebhook(
-  alert: {
-    alertName: string;
-    monitorName: string;
-    alertType: string;
-    error: string;
-    timestamp: number;
-  },
+  alert: AlertCall,
+  definition: WebhookAlert,
   config: Config
 ): Promise<boolean> {
   try {
-    const payload = formatWebhookPayload({
-      alertName: alert.alertName,
-      monitorName: alert.monitorName,
-      alertType: alert.alertType,
-      error: alert.error,
-      timestamp: alert.timestamp,
-      config,
-    });
+    const payload = formatWebhookPayload({ ...alert, config }, definition);
 
     if (!payload.url) {
       console.error(JSON.stringify({ event: 'webhook_not_found', alert: alert.alertName }));

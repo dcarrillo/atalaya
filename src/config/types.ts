@@ -23,7 +23,14 @@ export type WebhookAlert = AlertBase & {
   bodyTemplate: string;
 };
 
-export type Alert = WebhookAlert; // | EmailAlert | ...
+export type EmailAlert = AlertBase & {
+  type: 'email';
+  to: string[];
+  subjectTemplate: string;
+  bodyTemplate: string;
+};
+
+export type Alert = WebhookAlert | EmailAlert;
 
 interface MonitorBase {
   /**
@@ -82,6 +89,8 @@ export type RawYamlConfig = {
     url?: string;
     method?: string;
     headers?: Record<string, string>;
+    to?: string | string[];
+    subject_template?: string;
     body_template?: string;
   }>;
   monitors?: Array<{

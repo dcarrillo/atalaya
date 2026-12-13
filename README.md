@@ -39,7 +39,7 @@ __ ,--~'                  ~~----____
 - Regional monitoring from specific Cloudflare locations.
 - Configurable retries with immediate retry on failure.
 - Configurable failure thresholds before alerting.
-- Custom alert templates for notifications (currently only webhooks are supported).
+- Custom alert templates for webhooks and plain-text email notifications.
 - Historical data stored in Cloudflare D1.
 - Status page built with Astro 6 SSR, served by the same Worker via Static Assets.
   - 90-day uptime history with daily bars.

@@ -1,4 +1,6 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import * as db from './db.js';
+import type { Env } from './types.js';
 import { interpolateSecrets } from './utils/interpolate.js';
 
 // Mock Cloudflare-specific modules that can't be resolved in Node.js
@@ -232,5 +234,273 @@ describe('interpolateSecrets', () => {
 
     const result = interpolateSecrets(configYaml, env);
     expect(result).toBe('auth: value123');
+  });
+});
+
+describe('scheduled email alerts', () => {
+  const config = `
+settings:
+  default_retries: 0
+alerts:
+  - name: ops
+    type: email
+    to: [first@example.com, second@example.com]
+    subject_template: '{{event}}: {{monitor.name}}'
+    body_template: |
+      {{monitor.name}}
+      {{check.error}}
+      {{status.consecutive_failures}} failures, {{check.attempts}} attempts, {{check.response_time_ms}} ms
+      {{status.last_status_change}} ({{status.downtime_duration_seconds}} seconds down)
+  - name: webhook
+    type: webhook
+    url: https://hooks.example.com/alert
+    method: POST
+    body_template: |
+      {"monitor":"{{monitor.name}}","failures":{{status.consecutive_failures}},"attempts":{{check.attempts}},"responseTimeMs":{{check.response_time_ms}},"changedAt":"{{status.last_status_change}}","downtime":{{status.downtime_duration_seconds}}}
+monitors:
+  - name: 'API "public"'
+    target: https://example.com/health
+    alerts: [ops, webhook]
+`;
+  const immediateConfig = config.replace(
+    '  default_retries: 0',
+    '  default_retries: 0\n  default_failure_threshold: 1'
+  );
+  const monitorName = 'API "public"';
+  const send = vi.fn();
+  const fetchMock = vi.fn();
+  const env: Env = {
+    DB: {} as D1Database,
+    MONITORS_CONFIG: config,
+    EMAIL_FROM: 'alerts@example.com',
+    EMAIL: { send },
+  };
+  const scheduled = { cron: '* * * * *', scheduledTime: 0, noRetry: vi.fn() };
+  const ctx = {} as ExecutionContext;
+
+  beforeEach(() => {
+    send.mockReset().mockResolvedValue({ messageId: 'message-id' });
+    fetchMock.mockReset().mockImplementation((url: string) => {
+      const status = url === 'https://example.com/health' ? 503 : 200;
+      return Promise.resolve(new Response(null, { status }));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    vi.spyOn(db, 'getMonitorStates').mockResolvedValue([]);
+    vi.spyOn(db, 'writeCheckResults').mockResolvedValue(undefined);
+    vi.spyOn(db, 'updateMonitorStates').mockResolvedValue(undefined);
+    vi.spyOn(db, 'recordAlert').mockResolvedValue(undefined);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('uses the failure threshold and sends outage and recovery notices alongside webhooks', async () => {
+    const { default: worker } = await import('./index.js');
+    let now = Date.parse('2026-12-13T12:00:00Z');
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
+    fetchMock.mockImplementation((url: string) => {
+      if (url === 'https://example.com/health') {
+        now += 37;
+        return Promise.resolve(new Response(null, { status: 503 }));
+      }
+      return Promise.resolve(new Response(null, { status: 200 }));
+    });
+    await worker.scheduled(scheduled, env, ctx);
+    expect(send).not.toHaveBeenCalled();
+    expect(db.recordAlert).not.toHaveBeenCalled();
+
+    vi.mocked(db.getMonitorStates).mockResolvedValue([
+      {
+        monitor_name: monitorName,
+        current_status: 'up',
+        consecutive_failures: 1,
+        last_status_change: 0,
+        last_checked: 0,
+      },
+    ]);
+    await worker.scheduled(scheduled, env, ctx);
+    const outageText = `${monitorName}
+Expected 2xx/3xx status, got 503
+2 failures, 1 attempts, 37 ms
+2026-12-13T12:00:00.000Z (0 seconds down)
+`;
+    expect(send.mock.calls).toEqual([
+      [
+        {
+          from: 'alerts@example.com',
+          to: 'first@example.com',
+          subject: `monitor.down: ${monitorName}`,
+          text: outageText,
+        },
+      ],
+      [
+        {
+          from: 'alerts@example.com',
+          to: 'second@example.com',
+          subject: `monitor.down: ${monitorName}`,
+          text: outageText,
+        },
+      ],
+    ]);
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://hooks.example.com/alert',
+      expect.objectContaining({
+        body: `${JSON.stringify({
+          monitor: monitorName,
+          failures: 2,
+          attempts: 1,
+          responseTimeMs: 37,
+          changedAt: '2026-12-13T12:00:00.000Z',
+          downtime: 0,
+        })}\n`,
+      })
+    );
+    expect(db.recordAlert).toHaveBeenCalledWith(env.DB, monitorName, 'down', 'ops', true);
+    expect(db.recordAlert).toHaveBeenCalledWith(env.DB, monitorName, 'down', 'webhook', true);
+
+    vi.mocked(db.getMonitorStates).mockResolvedValue([
+      {
+        monitor_name: monitorName,
+        current_status: 'down',
+        consecutive_failures: 2,
+        last_status_change: Math.floor(now / 1000),
+        last_checked: 0,
+      },
+    ]);
+    now += 60_000;
+    fetchMock.mockImplementationOnce(() => {
+      now += 18;
+      return Promise.resolve(new Response(null, { status: 200 }));
+    });
+    await worker.scheduled(scheduled, env, ctx);
+    expect(send).toHaveBeenCalledTimes(4);
+    expect(send).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        subject: `monitor.recovery: ${monitorName}`,
+        text: `${monitorName}
+
+0 failures, 1 attempts, 18 ms
+2026-12-13T12:01:00.000Z (60 seconds down)
+`,
+      })
+    );
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      'https://hooks.example.com/alert',
+      expect.objectContaining({
+        body: `${JSON.stringify({
+          monitor: monitorName,
+          failures: 0,
+          attempts: 1,
+          responseTimeMs: 18,
+          changedAt: '2026-12-13T12:01:00.000Z',
+          downtime: 60,
+        })}\n`,
+      })
+    );
+    expect(db.recordAlert).toHaveBeenCalledWith(env.DB, monitorName, 'recovery', 'ops', true);
+  });
+
+  it('logs and records an undefined alert without interrupting other alerts', async () => {
+    const { default: worker } = await import('./index.js');
+    const log = vi.spyOn(console, 'error');
+    const missingAlertConfig = immediateConfig.replace('[ops, webhook]', '[missing, ops, webhook]');
+    await worker.scheduled(scheduled, { ...env, MONITORS_CONFIG: missingAlertConfig }, ctx);
+
+    expect(log).toHaveBeenCalledWith(
+      JSON.stringify({ event: 'alert_not_found', alert: 'missing', monitor: monitorName })
+    );
+    expect(db.recordAlert).toHaveBeenCalledWith(env.DB, monitorName, 'down', 'missing', false);
+    expect(db.recordAlert).toHaveBeenCalledWith(env.DB, monitorName, 'down', 'ops', true);
+    expect(db.recordAlert).toHaveBeenCalledWith(env.DB, monitorName, 'down', 'webhook', true);
+  });
+
+  it('sends recipients concurrently in batches and logs partial acceptance', async () => {
+    const { default: worker } = await import('./index.js');
+    const log = vi.spyOn(console, 'warn');
+    let startedInFirstBatch = 0;
+    send.mockImplementationOnce(async () => {
+      await Promise.resolve();
+      startedInFirstBatch = send.mock.calls.length;
+      throw Object.assign(new Error('Unverified: first@example.com'), {
+        code: 'E_RECIPIENT_PLAN_RESTRICTED',
+      });
+    });
+    const fourRecipients = immediateConfig.replace(
+      'second@example.com]',
+      'second@example.com, third@example.com, fourth@example.com]'
+    );
+    await worker.scheduled(scheduled, { ...env, MONITORS_CONFIG: fourRecipients }, ctx);
+
+    expect(startedInFirstBatch).toBe(3);
+    expect(send).toHaveBeenCalledTimes(4);
+    expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ to: 'fourth@example.com' }));
+    expect(db.recordAlert).toHaveBeenCalledWith(env.DB, monitorName, 'down', 'ops', false);
+    expect(db.recordAlert).toHaveBeenCalledWith(env.DB, monitorName, 'down', 'webhook', true);
+    expect(log).toHaveBeenCalledWith(
+      JSON.stringify({
+        event: 'email_send_partial',
+        alert: 'ops',
+        monitor: monitorName,
+        accepted: 3,
+        failed: 1,
+        messageIds: ['message-id', 'message-id', 'message-id'],
+        errorCodes: ['E_RECIPIENT_PLAN_RESTRICTED'],
+      })
+    );
+    expect(log).not.toHaveBeenCalledWith(expect.stringContaining('first@example.com'));
+  });
+
+  it('records an unexpected email dispatch error and continues with later alerts', async () => {
+    const email = await import('./alert/email.js');
+    vi.spyOn(email, 'sendEmail').mockRejectedValueOnce(new Error('Unexpected render error'));
+    const log = vi.spyOn(console, 'error');
+    const { default: worker } = await import('./index.js');
+    const twoMonitors = `${immediateConfig}  - name: Backup API
+    target: https://example.com/health
+    alerts: [ops]
+`;
+    await worker.scheduled(scheduled, { ...env, MONITORS_CONFIG: twoMonitors }, ctx);
+
+    expect(log).toHaveBeenCalledWith(
+      JSON.stringify({
+        event: 'email_dispatch_error',
+        alert: 'ops',
+        monitor: monitorName,
+        error: 'Unexpected render error',
+      })
+    );
+    expect(db.recordAlert).toHaveBeenCalledWith(env.DB, monitorName, 'down', 'ops', false);
+    expect(db.recordAlert).toHaveBeenCalledWith(env.DB, 'Backup API', 'down', 'ops', true);
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([{ EMAIL: undefined }, { EMAIL_FROM: undefined }])(
+    'records a failed email alert with missing configuration: %j',
+    async overrides => {
+      const { default: worker } = await import('./index.js');
+      await worker.scheduled(
+        scheduled,
+        { ...env, ...overrides, MONITORS_CONFIG: immediateConfig },
+        ctx
+      );
+
+      expect(send).not.toHaveBeenCalled();
+      expect(db.recordAlert).toHaveBeenCalledWith(env.DB, monitorName, 'down', 'ops', false);
+      expect(db.recordAlert).toHaveBeenCalledWith(env.DB, monitorName, 'down', 'webhook', true);
+    }
+  );
+
+  it('rejects a multiline rendered subject without sending mail', async () => {
+    const { default: worker } = await import('./index.js');
+    const multilineConfig = immediateConfig.replace(
+      "'{{event}}: {{monitor.name}}'",
+      '"{{event}}\\n{{monitor.name}}"'
+    );
+    await worker.scheduled(scheduled, { ...env, MONITORS_CONFIG: multilineConfig }, ctx);
+
+    expect(send).not.toHaveBeenCalled();
+    expect(db.recordAlert).toHaveBeenCalledWith(env.DB, monitorName, 'down', 'ops', false);
   });
 });

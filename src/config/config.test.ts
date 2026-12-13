@@ -66,7 +66,10 @@ alerts:
 `;
     const config = parseConfig(yaml, { TEST_SECRET: 'my-secret-value' });
 
-    expect(config.alerts[0].headers.Authorization).toBe('Bearer my-secret-value');
+    expect(config.alerts[0]).toMatchObject({
+      type: 'webhook',
+      headers: { Authorization: 'Bearer my-secret-value' },
+    });
   });
 
   it('preserves unset env vars', () => {
@@ -80,7 +83,10 @@ alerts:
 `;
     const config = parseConfig(yaml, {});
 
-    expect(config.alerts[0].url).toBe('https://example.com/${UNDEFINED_VAR}/path');
+    expect(config.alerts[0]).toMatchObject({
+      type: 'webhook',
+      url: 'https://example.com/${UNDEFINED_VAR}/path',
+    });
   });
 
   it('defaults webhook method to POST', () => {
@@ -94,7 +100,7 @@ alerts:
 `;
     const config = parseConfig(yaml);
 
-    expect(config.alerts[0].method).toBe('POST');
+    expect(config.alerts[0]).toMatchObject({ type: 'webhook', method: 'POST' });
   });
 
   it('should interpolate BASIC_AUTH_SECRET from env', () => {
@@ -110,7 +116,70 @@ alerts:
 `;
     const config = parseConfig(yaml, { BASIC_AUTH_SECRET: 'dXNlcjpwYXNz' });
 
-    expect(config.alerts[0].headers.Authorization).toBe('Basic dXNlcjpwYXNz');
+    expect(config.alerts[0]).toMatchObject({
+      type: 'webhook',
+      headers: { Authorization: 'Basic dXNlcjpwYXNz' },
+    });
+  });
+
+  it.each(['ops@example.com', '[ops@example.com, ops@example.com]'])(
+    'normalizes email recipients from %s',
+    to => {
+      const config = parseConfig(`
+alerts:
+  - name: ops
+    type: email
+    to: ${to}
+    subject_template: '{{event}}'
+    body_template: '{{monitor.name}}'
+`);
+      expect(config.alerts).toEqual([
+        {
+          name: 'ops',
+          type: 'email',
+          to: ['ops@example.com'],
+          subjectTemplate: '{{event}}',
+          bodyTemplate: '{{monitor.name}}',
+        },
+      ]);
+    }
+  );
+
+  it('rejects duplicate webhook names', () => {
+    expect(() =>
+      parseConfig(`
+alerts:
+  - name: ops
+    type: webhook
+    url: https://example.com/first
+    method: POST
+    body_template: outage
+  - name: ops
+    type: webhook
+    url: https://example.com/second
+    method: POST
+    body_template: outage
+`)
+    ).toThrow('Duplicate alert name: ops');
+  });
+
+  it.each([
+    ['to: []', "requires a valid 'to' address or list"],
+    ['to: [ops@example.com, invalid]', "requires a valid 'to' address or list"],
+    ['to: ops@example.com\n    subject_template: 123', "requires a 'subject_template'"],
+    [
+      'to: ops@example.com\n    subject_template: outage\n    body_template: ""',
+      "requires a 'body_template'",
+    ],
+  ])('rejects invalid email config: %s', (fields, message) => {
+    expect(() =>
+      parseConfig(`
+alerts:
+  - name: ops
+    type: email
+    ${fields}
+`)
+    ).toThrow(message);
   });
 
   it('parses monitor headers', () => {

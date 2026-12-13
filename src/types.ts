@@ -1,6 +1,7 @@
 import type { Incident } from './config/types.js';
+import type { AlertCall } from './processor/types.js';
 
-export type { Incident };
+export type { AlertCall, Incident };
 
 interface CheckRequestBase {
   name: string;
@@ -63,14 +64,6 @@ export type DbWrite = {
   attempts: number;
 };
 
-export type AlertCall = {
-  alertName: string;
-  monitorName: string;
-  alertType: 'down' | 'recovery';
-  error: string;
-  timestamp: number;
-};
-
 export type StateUpdate = {
   monitorName: string;
   currentStatus: string;
@@ -89,6 +82,8 @@ export type WebhookPayload = {
 export type Env = {
   DB: D1Database;
   MONITORS_CONFIG: string;
+  EMAIL?: SendEmail;
+  EMAIL_FROM?: string;
   STATUS_USERNAME?: string;
   STATUS_PASSWORD?: string;
   STATUS_PUBLIC?: string;

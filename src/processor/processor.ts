@@ -74,6 +74,7 @@ export function processResults(
       continue;
     }
 
+    let alertType: AlertCall['alertType'] | undefined;
     if (result.status === 'down') {
       newState.consecutiveFailures = state.consecutive_failures + 1;
       if (
@@ -83,34 +84,34 @@ export function processResults(
         newState.currentStatus = 'down';
         newState.lastStatusChange = now;
 
-        for (const alertName of monitor.alerts) {
-          const alert: AlertCall = {
-            alertName,
-            monitorName: result.name,
-            alertType: 'down',
-            error: result.error,
-            timestamp: now,
-          };
-          actions.alerts.push(alert);
-        }
+        alertType = 'down';
       }
     } else {
       newState.consecutiveFailures = 0;
       newState.currentStatus = 'up';
       if (state.current_status === 'down') {
         newState.lastStatusChange = now;
-        for (const alertName of monitor.alerts) {
-          const alert: AlertCall = {
-            alertName,
-            monitorName: result.name,
-            alertType: 'recovery',
-            error: '',
-            timestamp: now,
-          };
-          actions.alerts.push(alert);
-        }
-      } else {
-        newState.lastStatusChange = state.last_status_change;
+        alertType = 'recovery';
+      }
+    }
+
+    if (alertType) {
+      const downtimeDurationSeconds =
+        alertType === 'recovery' && state.last_status_change > 0
+          ? Math.max(0, now - state.last_status_change)
+          : 0;
+      for (const alertName of monitor.alerts) {
+        actions.alerts.push({
+          alertName,
+          monitorName: result.name,
+          alertType,
+          error: alertType === 'down' ? result.error : '',
+          timestamp: now,
+          responseTimeMs: result.responseTimeMs,
+          attempts: result.attempts,
+          consecutiveFailures: newState.consecutiveFailures,
+          downtimeDurationSeconds,
+        });
       }
     }
     actions.stateUpdates.push(newState);

@@ -3,6 +3,7 @@ import { isValidRegion } from '../utils/region.js';
 import type { Config, RawYamlConfig, Settings, Alert, Monitor, Incident } from './types.js';
 
 const envVarRegex = /\$\{([^\}]+)\}/gv;
+const emailAddressPattern = /^[^\s\p{C}@<>,;:"()[\]\\]+@[^\s\p{C}@<>,;:"()[\]\\]+$/u;
 
 function interpolateEnv(content: string, envVars: Record<string, string | undefined> = {}): string {
   return content.replaceAll(envVarRegex, (match, varName: string) => {
@@ -30,6 +31,33 @@ function applyDefaults(raw: RawYamlConfig): Config {
         throw new Error(`Alert missing required fields: ${JSON.stringify(a)}`);
       }
       const type = a.type;
+      if (alerts.some(alert => alert.name === a.name)) {
+        throw new Error(`Duplicate alert name: ${a.name}`);
+      }
+      if (type === 'email') {
+        const rawRecipients = Array.isArray(a.to) ? a.to : [a.to];
+        const recipients = rawRecipients.filter(
+          (address): address is string =>
+            typeof address === 'string' && emailAddressPattern.test(address)
+        );
+        if (recipients.length === 0 || recipients.length !== rawRecipients.length) {
+          throw new Error(`Email alert '${a.name}' requires a valid 'to' address or list`);
+        }
+        if (typeof a.subject_template !== 'string' || !a.subject_template.trim()) {
+          throw new Error(`Email alert '${a.name}' requires a 'subject_template'`);
+        }
+        if (typeof a.body_template !== 'string' || !a.body_template.trim()) {
+          throw new Error(`Email alert '${a.name}' requires a 'body_template'`);
+        }
+        alerts.push({
+          name: a.name,
+          type,
+          to: [...new Set(recipients)],
+          subjectTemplate: a.subject_template,
+          bodyTemplate: a.body_template,
+        });
+        continue;
+      }
       if (type !== 'webhook') {
         throw new Error(`Unsupported alert type: ${type}`);
       }
