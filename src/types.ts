@@ -83,7 +83,6 @@ export type Env = {
   DB: D1Database;
   MONITORS_CONFIG: string;
   EMAIL?: SendEmail;
-  EMAIL_FROM?: string;
   STATUS_USERNAME?: string;
   STATUS_PASSWORD?: string;
   STATUS_PUBLIC?: string;

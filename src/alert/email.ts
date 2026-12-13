@@ -12,9 +12,9 @@ export async function sendEmail(
   env: Env
 ): Promise<boolean> {
   const context = { alert: alert.alertName, monitor: alert.monitorName };
-  const from = env.EMAIL_FROM?.trim();
+  const { from } = email;
   const binding = env.EMAIL;
-  if (!binding || !from) {
+  if (!binding) {
     console.error(JSON.stringify({ event: 'email_not_configured', ...context }));
     return false;
   }

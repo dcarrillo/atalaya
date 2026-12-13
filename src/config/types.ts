@@ -25,6 +25,7 @@ export type WebhookAlert = AlertBase & {
 
 export type EmailAlert = AlertBase & {
   type: 'email';
+  from: string;
   to: string[];
   subjectTemplate: string;
   bodyTemplate: string;
@@ -89,6 +90,7 @@ export type RawYamlConfig = {
     url?: string;
     method?: string;
     headers?: Record<string, string>;
+    from?: string;
     to?: string | string[];
     subject_template?: string;
     body_template?: string;

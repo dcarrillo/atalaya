@@ -35,6 +35,9 @@ function applyDefaults(raw: RawYamlConfig): Config {
         throw new Error(`Duplicate alert name: ${a.name}`);
       }
       if (type === 'email') {
+        if (typeof a.from !== 'string' || !emailAddressPattern.test(a.from)) {
+          throw new Error(`Email alert '${a.name}' requires a valid 'from' address`);
+        }
         const rawRecipients = Array.isArray(a.to) ? a.to : [a.to];
         const recipients = rawRecipients.filter(
           (address): address is string =>
@@ -52,6 +55,7 @@ function applyDefaults(raw: RawYamlConfig): Config {
         alerts.push({
           name: a.name,
           type,
+          from: a.from,
           to: [...new Set(recipients)],
           subjectTemplate: a.subject_template,
           bodyTemplate: a.body_template,

@@ -90,4 +90,4 @@ pnpm check:pages        # pages (astro check + tsc + lint)
 - [x] Per-monitor maintenance windows
 - [x] Initial support for incident management (manual status overrides).
 - [x] Branded status page (simple custom banner).
-- [ ] Add support for notifications other than webhooks.
+- [x] Add support for notifications other than webhooks.

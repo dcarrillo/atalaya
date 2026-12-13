@@ -244,6 +244,7 @@ settings:
 alerts:
   - name: ops
     type: email
+    from: alerts@example.com
     to: [first@example.com, second@example.com]
     subject_template: '{{event}}: {{monitor.name}}'
     body_template: |
@@ -272,7 +273,6 @@ monitors:
   const env: Env = {
     DB: {} as D1Database,
     MONITORS_CONFIG: config,
-    EMAIL_FROM: 'alerts@example.com',
     EMAIL: { send },
   };
   const scheduled = { cron: '* * * * *', scheduledTime: 0, noRetry: vi.fn() };
@@ -476,21 +476,41 @@ Expected 2xx/3xx status, got 503
     expect(send).toHaveBeenCalledTimes(2);
   });
 
-  it.each([{ EMAIL: undefined }, { EMAIL_FROM: undefined }])(
-    'records a failed email alert with missing configuration: %j',
-    async overrides => {
-      const { default: worker } = await import('./index.js');
-      await worker.scheduled(
-        scheduled,
-        { ...env, ...overrides, MONITORS_CONFIG: immediateConfig },
-        ctx
-      );
+  it('uses the sender configured for each email alert', async () => {
+    const { default: worker } = await import('./index.js');
+    const twoSenders = immediateConfig
+      .replace(
+        '  - name: webhook',
+        `  - name: backup
+    type: email
+    from: backup@example.com
+    to: backup-ops@example.com
+    subject_template: '{{event}}'
+    body_template: '{{monitor.name}}'
+  - name: webhook`
+      )
+      .replace('[ops, webhook]', '[ops, backup, webhook]');
+    await worker.scheduled(scheduled, { ...env, MONITORS_CONFIG: twoSenders }, ctx);
 
-      expect(send).not.toHaveBeenCalled();
-      expect(db.recordAlert).toHaveBeenCalledWith(env.DB, monitorName, 'down', 'ops', false);
-      expect(db.recordAlert).toHaveBeenCalledWith(env.DB, monitorName, 'down', 'webhook', true);
-    }
-  );
+    expect(send.mock.calls.map(([message]) => [message.from, message.to])).toEqual([
+      ['alerts@example.com', 'first@example.com'],
+      ['alerts@example.com', 'second@example.com'],
+      ['backup@example.com', 'backup-ops@example.com'],
+    ]);
+  });
+
+  it('records a failed email alert when the email binding is missing', async () => {
+    const { default: worker } = await import('./index.js');
+    await worker.scheduled(
+      scheduled,
+      { ...env, EMAIL: undefined, MONITORS_CONFIG: immediateConfig },
+      ctx
+    );
+
+    expect(send).not.toHaveBeenCalled();
+    expect(db.recordAlert).toHaveBeenCalledWith(env.DB, monitorName, 'down', 'ops', false);
+    expect(db.recordAlert).toHaveBeenCalledWith(env.DB, monitorName, 'down', 'webhook', true);
+  });
 
   it('rejects a multiline rendered subject without sending mail', async () => {
     const { default: worker } = await import('./index.js');

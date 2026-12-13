@@ -125,18 +125,23 @@ alerts:
   it.each(['ops@example.com', '[ops@example.com, ops@example.com]'])(
     'normalizes email recipients from %s',
     to => {
-      const config = parseConfig(`
+      const config = parseConfig(
+        `
 alerts:
   - name: ops
     type: email
+    from: '\${EMAIL_FROM}'
     to: ${to}
     subject_template: '{{event}}'
     body_template: '{{monitor.name}}'
-`);
+`,
+        { EMAIL_FROM: 'alerts@example.com' }
+      );
       expect(config.alerts).toEqual([
         {
           name: 'ops',
           type: 'email',
+          from: 'alerts@example.com',
           to: ['ops@example.com'],
           subjectTemplate: '{{event}}',
           bodyTemplate: '{{monitor.name}}',
@@ -177,10 +182,28 @@ alerts:
 alerts:
   - name: ops
     type: email
+    from: alerts@example.com
     ${fields}
 `)
     ).toThrow(message);
   });
+
+  it.each(['', 'from: invalid', 'from: [alerts@example.com]'])(
+    'rejects a missing or invalid email sender: %s',
+    from => {
+      expect(() =>
+        parseConfig(`
+alerts:
+  - name: ops
+    type: email
+    ${from}
+    to: ops@example.com
+    subject_template: outage
+    body_template: test
+`)
+      ).toThrow("Email alert 'ops' requires a valid 'from' address");
+    }
+  );
 
   it('parses monitor headers', () => {
     const yaml = `
