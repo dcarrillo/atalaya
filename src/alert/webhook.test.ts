@@ -3,6 +3,12 @@ import type { Config } from '../config/types.js';
 import { formatWebhookPayload } from './webhook.js';
 
 describe('formatWebhookPayload', () => {
+  const metrics = {
+    responseTimeMs: 125,
+    attempts: 1,
+    consecutiveFailures: 2,
+    downtimeDurationSeconds: 0,
+  };
   const baseConfig: Config = {
     settings: {
       defaultRetries: 3,
@@ -42,6 +48,7 @@ describe('formatWebhookPayload', () => {
 
   it('renders template with correct values', () => {
     const payload = formatWebhookPayload({
+      ...metrics,
       alertName: 'test',
       monitorName: 'api-health',
       alertType: 'down',
@@ -60,6 +67,7 @@ describe('formatWebhookPayload', () => {
 
   it('returns empty payload for missing webhook', () => {
     const payload = formatWebhookPayload({
+      ...metrics,
       alertName: 'nonexistent',
       monitorName: 'api-health',
       alertType: 'down',
@@ -74,6 +82,7 @@ describe('formatWebhookPayload', () => {
 
   it('returns empty payload for missing monitor', () => {
     const payload = formatWebhookPayload({
+      ...metrics,
       alertName: 'test',
       monitorName: 'nonexistent',
       alertType: 'down',
@@ -118,6 +127,7 @@ describe('formatWebhookPayload', () => {
     };
 
     const payload = formatWebhookPayload({
+      ...metrics,
       alertName: 'test',
       monitorName: 'test"with"quotes',
       alertType: 'down',
@@ -145,6 +155,7 @@ describe('formatWebhookPayload', () => {
     };
 
     const downPayload = formatWebhookPayload({
+      ...metrics,
       alertName: 'test',
       monitorName: 'api-health',
       alertType: 'down',
@@ -155,6 +166,7 @@ describe('formatWebhookPayload', () => {
     expect(downPayload.body).toBe('{"text":"🔴 api-health is down"}');
 
     const recoveryPayload = formatWebhookPayload({
+      ...metrics,
       alertName: 'test',
       monitorName: 'api-health',
       alertType: 'recovery',
@@ -181,6 +193,7 @@ describe('formatWebhookPayload', () => {
     };
 
     const payload = formatWebhookPayload({
+      ...metrics,
       alertName: 'test',
       monitorName: 'api-health',
       alertType: 'down',

@@ -31,7 +31,10 @@ monitors:
     const config = parseConfig(interpolated);
 
     expect(config.alerts).toHaveLength(1);
-    expect(config.alerts[0].headers.Authorization).toBe('Basic dXNlcjpwYXNz');
+    expect(config.alerts[0]).toMatchObject({
+      type: 'webhook',
+      headers: { Authorization: 'Basic dXNlcjpwYXNz' },
+    });
     expect(config.monitors).toHaveLength(1);
   });
 

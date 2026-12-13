@@ -29,6 +29,10 @@ class_name = "RegionalChecker"
 tag = "v1"
 new_sqlite_classes = ["RegionalChecker"]
 
+# Optional: enable the email binding to use email alerts.
+# [[send_email]]
+# name = "EMAIL"
+
 [vars]
 MONITORS_CONFIG = """
 settings:
@@ -47,6 +51,15 @@ incidents:
     description: "Scheduled database maintenance."
 
 alerts:
+  # Optional plain-text email alert. Add "ops-email" to a monitor's alerts to use it.
+  # - name: "ops-email"
+  #   type: email
+  #   from: "alerts@example.com"
+  #   to: ["ops@example.com"]
+  #   subject_template: "[Atalaya] {{monitor.name}}: {{event}}"
+  #   body_template: |
+  #     {{monitor.name}} reported {{status.current}} at {{check.timestamp}}.
+
   - name: "telegram"
     type: webhook
     url: "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage"

@@ -29,6 +29,10 @@ export type AlertCall = {
   alertType: 'down' | 'recovery';
   error: string;
   timestamp: number;
+  responseTimeMs: number;
+  attempts: number;
+  consecutiveFailures: number;
+  downtimeDurationSeconds: number;
 };
 
 export type StateUpdate = {

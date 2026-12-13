@@ -1,67 +1,25 @@
-# AGENTS.md — Atalaya
+# Atalaya
 
-Uptime monitor on Cloudflare Workers + Durable Objects, with an Astro 6 SSR status page served by the same Worker. pnpm workspace (Node >=22; CI uses Node 22/24 and pnpm 11): Worker at `src/`, status page at `status-page/` (package `atalaya-prod-status-page`).
+## Verification
 
-## Architecture
+- CI uses pnpm 11 with Node 22 and 24. From the root: `pnpm check && pnpm check:pages`, then `pnpm build:pages`, then both test suites.
+- Build the status page before running Worker entrypoint tests: `src/index.test.ts` mocks `status-page/dist/server/index.mjs`, but the artifact still needs to exist. `pnpm check` doesn't build it.
+- One-shot Worker suite: `pnpm exec vitest run`; append `src/index.test.ts` for that file alone. `pnpm test` watches locally.
+- Status-page tests are separate: `pnpm test:pages`, or `pnpm --filter=atalaya-prod-status-page exec vitest run src/lib/header.test.ts` for one file. `pnpm check:pages` also checks formatting in Worker TS files.
 
-- **Worker entrypoint**: `src/index.ts` — `fetch` and `scheduled`. `fetch` runs `checkAuth` → `ASSETS` → dynamically imported Astro SSR. Public GET 200s get `Cache-Control: public, max-age=60`; authenticated responses get `private, no-store` + `Vary: Authorization`. `RegionalChecker` is re-exported at the bottom.
-- **Crons**: `0 * * * *` runs hourly aggregation; any other cron runs configured checks. The tracked example uses `* * * * *`; local configs may use `*/2`.
-- **Regional checks**: a monitor's `region` runs in the `RegionalChecker` DO with a location hint; any DO failure falls back to a local check.
-- **Astro entrypoint**: `status-page/src/pages/index.astro` — single-page SSR app. It imports Worker source directly with relative paths (`../../../src/config/index.js`, `../../../src/api/status.js`, `../../../src/utils/interpolate.js`); `status-page/src/lib/api.ts` is just a re-export shim. Env is read via `import { env } from 'cloudflare:workers'`.
-- **Shared types**: `src/types.ts` via the `@worker/types` alias in `status-page/tsconfig.json` (types only).
-- **Static assets**: `status-page/dist/client/` via the `ASSETS` binding (`run_worker_first = true`), so Worker auth runs before any asset is served.
-- **Auth**: `src/lib/auth.ts` `checkAuth` runs first in `fetch`. `STATUS_PUBLIC=true` bypasses it; otherwise `STATUS_USERNAME`/`STATUS_PASSWORD` Basic auth. If neither public nor credentials are set, everything returns 403.
-- **Config**: YAML in the `MONITORS_CONFIG` wrangler var. `${ENV_VAR}` interpolation is `src/utils/interpolate.ts` (also used by the status page).
-- **DB**: D1 schema in `migrations/` (numbered SQL files). Columns are `snake_case`; write-side TS types are `camelCase` and map at the query boundary, while raw query row types keep `snake_case`. Queries that would have no params use `WHERE 1=?` + `.bind(1)`.
+## Worker and status page
 
-## Commands
+- Deploy from the root: `src/index.ts` is the Worker, and `status-page/src/pages/index.astro` is its SSR page. The page imports shared Worker config and status code directly, reads bindings from `cloudflare:workers`, and uses `@worker/types` for types only.
+- Keep the dynamic import of `status-page/dist/server/index.mjs` and its `@ts-expect-error`. `ASSETS` serves `status-page/dist/client` with `run_worker_first = true`: auth runs before assets, and an asset 404 falls through to SSR. Preserve private, no-store caching for authenticated SSR responses.
+- `status-page/astro.config.mjs` contains adapter workarounds (`fixBuildRollupInput`, Node prerendering, and the `cookie` optimization exclusion). Verify a fresh page build before removing any.
+- Relative Worker imports use `.js` specifiers even for `.ts` files. D1 row types use `snake_case`; write types use `camelCase` and map at the SQL boundary.
 
-Root / Worker:
+## Config, deployment, and alert testing
 
-```bash
-pnpm dev                                 # wrangler dev (cannot fire cron locally)
-wrangler dev --test-scheduled            # required to trigger cron locally
-curl "http://localhost:8787/__scheduled?cron=*+*+*+*+*"
-pnpm exec vitest run                     # all worker tests, one-shot
-pnpm exec vitest run src/index.test.ts   # single worker test
-pnpm test                                # vitest watch mode locally; CI runs once
-pnpm typecheck                           # tsc --noEmit
-pnpm check                               # typecheck + lint + format:check (Worker)
-pnpm check:fix                           # lint:fix + format (does not typecheck)
-pnpm lint:strict                         # oxlint --deny warnings + eslint --max-warnings=0
-pnpm build:pages                         # astro build → status-page/dist/
-pnpm deploy                              # build pages + wrangler deploy (no checks/migrations)
-wrangler d1 migrations apply DB --remote # apply migrations explicitly
-```
-
-Pages (run from root; scripts filter the workspace):
-
-```bash
-pnpm dev:pages
-pnpm test:pages
-pnpm --filter=atalaya-prod-status-page exec vitest run src/lib/header.test.ts
-pnpm check:pages      # astro check + tsc --noEmit + eslint + prettier check
-pnpm format:pages     # prettier --write worker + status-page TS
-pnpm build:pages
-```
-
-CI (`.github/workflows/ci.yml`) order: `pnpm check && pnpm check:pages` → `pnpm build:pages` → `pnpm test` → `pnpm test:pages`.
-
-## Gotchas
-
-- **Build the status page before running worker tests.** `src/index.test.ts` mocks/expects `status-page/dist/server/index.mjs`; without it, tests fail with 500s. `pnpm check` does not build it.
-- **`wrangler.toml` is gitignored and symlinked to the actual configuration.** Edit `wrangler.example.toml` for committed config; don't assume local crons/bindings match the example.
-- **`.js` extensions in imports**: all Worker imports use `.js` (`import { foo } from './bar.js'`) even though the sources are `.ts`.
-- The dynamic `import('../status-page/dist/server/index.mjs')` in `src/index.ts` is intentional (bundled artifact); keep its `@ts-expect-error`.
-- **Worker `fetch` treats an `ASSETS` 404 as “fall through to Astro SSR”** — don't add an early 404.
-- **Astro 6 + `@astrojs/cloudflare` v13 workarounds** live in `status-page/astro.config.mjs` (`fixBuildRollupInput`, `prerenderEnvironment: 'node'`, `optimizeDeps.exclude: ['cookie']`). Only remove with an upstream fix.
-- `pnpm deploy` does not run checks or apply D1 migrations.
-- `pnpm test` is watch mode; prefer `pnpm exec vitest run [file]` for one-shot agent runs. The status page has its own Vitest config and is not covered by the root test run.
-
-## Code Style
-
-- **Prettier** (`.prettierrc.json`): single quotes, semicolons, 100 cols, ES5 trailing commas, no arrow parens, 2 spaces.
-- **Linting**: Oxlint (`.oxlintrc.json`) + ESLint for the Worker; `status-page/**` is ignored by root ESLint and linted by `status-page/eslint.config.js` with `eslint-plugin-astro`.
-- **Types**: `type` for aliases, `interface` for object shapes, explicit return types.
-- **Naming**: files `kebab-case.ts`, types `PascalCase`, variables `camelCase`, DB fields `snake_case`.
-- **Tests**: `*.test.ts` colocated with source, Vitest with `globals: true`.
+- Edit `wrangler.example.toml` for tracked config changes. The active `wrangler.toml` is ignored and may be a symlink; confirm its targets and bindings before any remote operation.
+- The published setup and configuration guides live in the separate `dcarrillo/atalaya-docs` repository.
+- In `[vars]`, use `STATUS_PUBLIC = "true"` (a TOML string). Otherwise both `STATUS_USERNAME` and `STATUS_PASSWORD` are needed to enable Basic auth; missing credentials produce a plain `403`. The tracked config disables the `workers.dev` route.
+- `MONITORS_CONFIG` is embedded YAML. Both scheduled checks and SSR expand `${ENV_VAR}` before parsing. Email sender `from:` lives next to `to:` in each email alert; the Worker needs the `EMAIL` binding.
+- `pnpm deploy` builds SSR and deploys; it skips checks and D1 migrations. Apply migrations separately with `pnpm exec wrangler d1 migrations apply DB --local` for local tests, or explicitly target production with `--remote`.
+- For local cron tests, start `pnpm exec wrangler dev --test-scheduled`, then call `curl 'http://localhost:8787/__scheduled?cron=*+*+*+*+*'`. In `src/index.ts`, `0 * * * *` runs aggregation; other schedules run checks. Regional checks fall back to local execution if the Durable Object call fails.
+- Alerts fire on status transitions, not every failed check. After a failed send or redeploy while a monitor is down, restore it until it is up before testing another outage. An email history row is successful only if the binding accepted every recipient; partial acceptance is logged separately.

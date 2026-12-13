@@ -39,7 +39,7 @@ __ ,--~'                  ~~----____
 - Regional monitoring from specific Cloudflare locations.
 - Configurable retries with immediate retry on failure.
 - Configurable failure thresholds before alerting.
-- Custom alert templates for notifications (currently only webhooks are supported).
+- Custom alert templates for webhooks and plain-text email notifications.
 - Historical data stored in Cloudflare D1.
 - Status page built with Astro 6 SSR, served by the same Worker via Static Assets.
   - 90-day uptime history with daily bars.
@@ -90,4 +90,4 @@ pnpm check:pages        # pages (astro check + tsc + lint)
 - [x] Per-monitor maintenance windows
 - [x] Initial support for incident management (manual status overrides).
 - [x] Branded status page (simple custom banner).
-- [ ] Add support for notifications other than webhooks.
+- [x] Add support for notifications other than webhooks.
