@@ -243,6 +243,9 @@ function createChart(container: HTMLElement): void {
   tip.className = 'chart-tip';
   tip.setAttribute('aria-hidden', 'true');
 
+  const axisFont = '11px "JetBrains Mono", monospace';
+  const responseAxisGap = 6;
+
   const options: uPlot.Options = {
     width: container.clientWidth,
     height: container.clientHeight || 170,
@@ -265,7 +268,7 @@ function createChart(container: HTMLElement): void {
     axes: [
       {
         stroke: ink3,
-        font: '11px "JetBrains Mono", monospace',
+        font: axisFont,
         size: 30,
         gap: 4,
         ticks: { show: false },
@@ -275,9 +278,19 @@ function createChart(container: HTMLElement): void {
       },
       {
         stroke: ink3,
-        font: '11px "JetBrains Mono", monospace',
-        size: 52,
-        gap: 6,
+        font: axisFont,
+        size: ({ ctx }, labels) => {
+          ctx.save();
+          ctx.font = axisFont;
+          let widestLabel = 0;
+          for (const label of labels ?? []) {
+            widestLabel = Math.max(widestLabel, ctx.measureText(label).width);
+          }
+          ctx.restore();
+
+          return Math.max(52, Math.ceil(widestLabel) + responseAxisGap + 2);
+        },
+        gap: responseAxisGap,
         ticks: { show: false },
         grid: { show: true, stroke: grid, width: 1, dash: [2, 4] },
         values: (_u, splits) =>
