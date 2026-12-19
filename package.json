@@ -25,17 +25,17 @@
     "format:pages:check": "prettier --check \"src/**/*.ts\" \"status-page/src/**/*.ts\""
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^5.20261207.1",
+    "@cloudflare/workers-types": "^5.20261214.1",
     "@types/js-yaml": "^4.0.9",
-    "@types/node": "^25.9.12",
-    "@typescript-eslint/parser": "^8.75.0",
-    "eslint": "^10.16.0",
-    "eslint-plugin-oxlint": "^1.97.0",
-    "oxlint": "^1.97.0",
-    "prettier": "^3.10.2",
+    "@types/node": "^25.9.13",
+    "@typescript-eslint/parser": "^8.76.0",
+    "eslint": "^10.17.0",
+    "eslint-plugin-oxlint": "^1.98.0",
+    "oxlint": "^1.98.0",
+    "prettier": "^3.10.3",
     "typescript": "^6.0.3",
     "vitest": "^4.1.12",
-    "wrangler": "^4.172.1"
+    "wrangler": "^4.173.1"
   },
   "dependencies": {
     "js-yaml": "^4.3.3",
