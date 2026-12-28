@@ -85,7 +85,7 @@ pnpm check:pages        # pages (astro check + tsc + lint)
 
 ## TODO
 
-- [ ] Add support for TLS checks (certificate validity, expiration). Apparently, the Workers API does not support certificate data access, even at the socket level. An external service may be required.
+- [x] Add support for TLS checks (certificate validity, expiration). Apparently, the Workers API does not support certificate data access, even at the socket level. An external service may be required.
 - [x] Refine the status page to look... well... less AI-generated.
 - [x] Per-monitor maintenance windows
 - [x] Initial support for incident management (manual status overrides).
