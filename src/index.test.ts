@@ -610,6 +610,7 @@ monitors:
 
   it('skips without writing results or alerting when the SSL provider fails', async () => {
     const { default: worker } = await import('./index.js');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     fetchMock.mockImplementation((url: string) => {
       if (url.startsWith('https://api.domainee.dev/')) {
         return Promise.resolve(new Response(null, { status: 500 }));
@@ -621,6 +622,7 @@ monitors:
 
     expect(db.writeCheckResults).toHaveBeenCalledWith(env.DB, []);
     expect(db.recordAlert).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith(JSON.stringify({ event: 'checks_skipped', skipped: 1 }));
     const urls = fetchMock.mock.calls.map(([url]) => url as string);
     expect(urls).not.toContain('https://hooks.example.com/alert');
   });

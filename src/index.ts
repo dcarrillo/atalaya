@@ -18,6 +18,7 @@ import type { AlertCall, CheckResult } from './processor/types.js';
 import type { Config, EmailAlert, Monitor, WebhookAlert } from './config/types.js';
 
 const AGGREGATION_CRON = '0 * * * *';
+const CHECK_CRON = '* * * * *';
 const SSL_CHECK_CRON = '15 3 * * *';
 
 const worker = {
@@ -76,6 +77,10 @@ const worker = {
     if (event.cron === AGGREGATION_CRON) {
       await handleAggregation(env);
       return;
+    }
+
+    if (event.cron !== CHECK_CRON && event.cron !== SSL_CHECK_CRON) {
+      console.warn(JSON.stringify({ event: 'unrecognized_cron', cron: event.cron }));
     }
 
     try {
@@ -200,6 +205,10 @@ async function sendEmailAlerts(
 async function executeAllChecks(checks: CheckRequest[], env: Env): Promise<CheckResult[]> {
   const promises = checks.map(async check => executeCheck(check, env));
   const results = await Promise.all(promises);
+  const skipped = results.filter(result => result === null).length;
+  if (skipped > 0) {
+    console.warn(JSON.stringify({ event: 'checks_skipped', skipped }));
+  }
   return results.filter((result): result is CheckResult => result !== null);
 }
 

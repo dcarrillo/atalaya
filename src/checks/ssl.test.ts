@@ -88,6 +88,20 @@ describe('executeSslCheck', () => {
     expect(result?.error).toContain('expired');
   });
 
+  it('returns down when expired is true even if daysUntilExpiry is missing', async () => {
+    vi.mocked(fetch).mockResolvedValue(
+      jsonResponse({
+        ok: true,
+        data: { expired: true, validTo: '2026-12-10T00:00:00.000Z' },
+      })
+    );
+
+    const result = await executeSslCheck(createCheckRequest());
+
+    expect(result?.status).toBe('down');
+    expect(result?.error).toContain('expired');
+  });
+
   it('skips (returns null) when the provider responds with a non-2xx status', async () => {
     vi.mocked(fetch).mockResolvedValue(jsonResponse({ ok: false }, { ok: false, status: 503 }));
 
@@ -141,6 +155,7 @@ describe('executeSslCheck', () => {
 
     expect(result?.status).toBe('down');
     expect(result?.error).toContain('Invalid SSL target');
+    expect(result?.attempts).toBe(0);
     expect(fetch).not.toHaveBeenCalled();
   });
 
@@ -168,6 +183,19 @@ describe('executeSslCheck', () => {
 
     expect(fetch).toHaveBeenCalledWith(
       'https://api.domainee.dev/v1/tools/ssl-check?host=sub.example.com&port=443',
+      expect.anything()
+    );
+  });
+
+  it('accepts a bare host:port target', async () => {
+    vi.mocked(fetch).mockResolvedValue(
+      jsonResponse({ ok: true, data: { expired: false, daysUntilExpiry: 60 } })
+    );
+
+    await executeSslCheck(createCheckRequest({ target: 'example.com:8443', port: 8443 }));
+
+    expect(fetch).toHaveBeenCalledWith(
+      'https://api.domainee.dev/v1/tools/ssl-check?host=example.com&port=8443',
       expect.anything()
     );
   });

@@ -1,5 +1,6 @@
 import yaml from 'js-yaml';
 import { isValidRegion } from '../utils/region.js';
+import { parseSslTarget } from '../utils/target.js';
 import type {
   Config,
   RawYamlConfig,
@@ -169,10 +170,21 @@ function applyDefaults(raw: RawYamlConfig): Config {
       }
 
       case 'ssl': {
+        if (base.region) {
+          console.warn(
+            JSON.stringify({
+              event: 'unsupported_ssl_region',
+              region: base.region,
+              monitor: m.name,
+            })
+          );
+        }
+        const targetPort = parseSslTarget(base.target)?.port;
         return {
           ...base,
+          region: undefined,
           type,
-          port: validPort(m.port, m.name),
+          port: validPort(m.port ?? targetPort, m.name),
           warnDaysBeforeExpiry: validWarnDays(m.warn_days_before_expiry, m.name),
         } satisfies SslMonitor;
       }
@@ -205,24 +217,27 @@ function applyDefaults(raw: RawYamlConfig): Config {
   return { settings, alerts, monitors, incidents };
 }
 
+const DEFAULT_SSL_PORT = 443;
+const DEFAULT_SSL_WARN_DAYS = 14;
+
 function validPort(port: number | undefined, monitorName: string | undefined): number {
   if (port === undefined) {
-    return 443;
+    return DEFAULT_SSL_PORT;
   }
   if (!Number.isInteger(port) || port <= 0 || port > 65_535) {
     console.warn(JSON.stringify({ event: 'invalid_ssl_port', port, monitor: monitorName }));
-    return 443;
+    return DEFAULT_SSL_PORT;
   }
   return port;
 }
 
 function validWarnDays(value: number | undefined, monitorName: string | undefined): number {
   if (value === undefined) {
-    return 14;
+    return DEFAULT_SSL_WARN_DAYS;
   }
   if (!Number.isFinite(value) || value < 0) {
     console.warn(JSON.stringify({ event: 'invalid_ssl_warn_days', value, monitor: monitorName }));
-    return 14;
+    return DEFAULT_SSL_WARN_DAYS;
   }
   return value;
 }

@@ -155,6 +155,8 @@ monitors:
     alerts: ["default"]
 
   # SSL certificate expiry check via Domainee (runs once per day on the "15 3 * * *" cron).
+  # The "15 3 * * *" trigger must also be present in your wrangler.toml [triggers] crons;
+  # without it, SSL monitors never run.
   # Free API: 30 req/min, 500 req/day per IP; no signup required.
   # `target` may be a URL or a bare hostname. `region` is not supported for SSL.
   - name: "example-com-cert"

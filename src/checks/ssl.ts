@@ -1,39 +1,16 @@
 import type { SslCheckRequest, CheckResult } from '../types.js';
+import { parseSslTarget } from '../utils/target.js';
 import { sleep } from './utils.js';
 
 type DomaineeResponse = {
   ok?: boolean;
   data?: {
-    host?: string;
-    port?: number;
-    authorized?: boolean;
     expired?: boolean;
     daysUntilExpiry?: number;
-    validFrom?: string;
     validTo?: string;
-    issuer?: { CN?: string };
-    subject?: { CN?: string };
   };
   error?: { code?: string; message?: string };
 };
-
-function normalizeHostname(target: string): string | undefined {
-  const trimmed = target.trim();
-  if (!trimmed) {
-    return undefined;
-  }
-
-  try {
-    const url = new URL(trimmed);
-    return url.hostname || undefined;
-  } catch {
-    // Treat as a bare hostname. Reject obvious junk (whitespace, path separators).
-    if (/\s|\//u.test(trimmed)) {
-      return undefined;
-    }
-    return trimmed;
-  }
-}
 
 /**
  * Check a host's TLS certificate expiry using the Domainee API.
@@ -46,16 +23,18 @@ export async function executeSslCheck(check: SslCheckRequest): Promise<CheckResu
   const startTime = Date.now();
   let attempts = 0;
 
-  const hostname = normalizeHostname(check.target);
-  if (!hostname) {
+  const parsedTarget = parseSslTarget(check.target);
+  if (!parsedTarget) {
     return {
       name: check.name,
       status: 'down',
       responseTimeMs: 0,
       error: `Invalid SSL target: ${check.target}`,
-      attempts: 1,
+      attempts: 0,
     };
   }
+
+  const { hostname } = parsedTarget;
 
   const endpoint =
     `https://api.domainee.dev/v1/tools/ssl-check` +
@@ -98,7 +77,7 @@ export async function executeSslCheck(check: SslCheckRequest): Promise<CheckResu
         !body.ok ||
         !data ||
         typeof data.expired !== 'boolean' ||
-        typeof data.daysUntilExpiry !== 'number'
+        (!data.expired && typeof data.daysUntilExpiry !== 'number')
       ) {
         if (i < check.retries) {
           await sleep(check.retryDelayMs);
@@ -126,13 +105,14 @@ export async function executeSslCheck(check: SslCheckRequest): Promise<CheckResu
         };
       }
 
-      if (data.daysUntilExpiry <= check.warnDaysBeforeExpiry) {
+      const { daysUntilExpiry } = data;
+      if (typeof daysUntilExpiry === 'number' && daysUntilExpiry <= check.warnDaysBeforeExpiry) {
         return {
           name: check.name,
           status: 'down',
           responseTimeMs: responseTime,
           error:
-            `Certificate for ${hostname} expires in ${data.daysUntilExpiry} day(s)` +
+            `Certificate for ${hostname} expires in ${daysUntilExpiry} day(s)` +
             `${validTo ? ` (${validTo})` : ''}`,
           attempts,
         };
