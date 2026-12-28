@@ -524,3 +524,106 @@ Expected 2xx/3xx status, got 503
     expect(db.recordAlert).toHaveBeenCalledWith(env.DB, monitorName, 'down', 'ops', false);
   });
 });
+
+describe('scheduled SSL check routing', () => {
+  const SSL_CRON = '15 3 * * *';
+  const DOMAINEE_URL = 'https://api.domainee.dev/v1/tools/ssl-check?host=cert.example.com:443';
+
+  const config = `
+settings:
+  default_retries: 0
+  default_failure_threshold: 1
+alerts:
+  - name: webhook
+    type: webhook
+    url: https://hooks.example.com/alert
+    method: POST
+    body_template: '{"monitor":"{{monitor.name}}"}'
+monitors:
+  - name: http-check
+    type: http
+    target: https://http.example.com/
+    method: GET
+    expected_status: 200
+    alerts: [webhook]
+  - name: cert-check
+    type: ssl
+    target: https://cert.example.com
+    port: 443
+    warn_days_before_expiry: 14
+    retries: 0
+    failure_threshold: 1
+    alerts: [webhook]
+`;
+
+  const env: Env = {
+    DB: {} as D1Database,
+    MONITORS_CONFIG: config,
+  };
+  const ctx = {} as ExecutionContext;
+  const fetchMock = vi.fn();
+
+  beforeEach(() => {
+    fetchMock.mockReset().mockImplementation((url: string) => {
+      if (url.startsWith('https://api.domainee.dev/')) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              ok: true,
+              data: { expired: false, daysUntilExpiry: 60, validTo: '2026-02-22T00:00:00.000Z' },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          )
+        );
+      }
+      return Promise.resolve(new Response(null, { status: 200 }));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    vi.spyOn(db, 'getMonitorStates').mockResolvedValue([]);
+    vi.spyOn(db, 'writeCheckResults').mockResolvedValue(undefined);
+    vi.spyOn(db, 'updateMonitorStates').mockResolvedValue(undefined);
+    vi.spyOn(db, 'recordAlert').mockResolvedValue(undefined);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('runs only SSL monitors on the daily SSL cron', async () => {
+    const { default: worker } = await import('./index.js');
+    await worker.scheduled({ cron: SSL_CRON, scheduledTime: 0, noRetry: vi.fn() }, env, ctx);
+
+    const urls = fetchMock.mock.calls.map(([url]) => url as string);
+    expect(urls).toContain(DOMAINEE_URL);
+    expect(urls).not.toContain('https://http.example.com/');
+  });
+
+  it('runs only non-SSL monitors on the every-minute cron', async () => {
+    const { default: worker } = await import('./index.js');
+    await worker.scheduled({ cron: '* * * * *', scheduledTime: 0, noRetry: vi.fn() }, env, ctx);
+
+    const urls = fetchMock.mock.calls.map(([url]) => url as string);
+    expect(urls).toContain('https://http.example.com/');
+    expect(urls).not.toContain(DOMAINEE_URL);
+  });
+
+  it('skips without writing results or alerting when the SSL provider fails', async () => {
+    const { default: worker } = await import('./index.js');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    fetchMock.mockImplementation((url: string) => {
+      if (url.startsWith('https://api.domainee.dev/')) {
+        return Promise.resolve(new Response(null, { status: 500 }));
+      }
+      return Promise.resolve(new Response(null, { status: 200 }));
+    });
+
+    await worker.scheduled({ cron: SSL_CRON, scheduledTime: 0, noRetry: vi.fn() }, env, ctx);
+
+    expect(db.writeCheckResults).toHaveBeenCalledWith(env.DB, []);
+    expect(db.recordAlert).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith(JSON.stringify({ event: 'checks_skipped', skipped: 1 }));
+    const urls = fetchMock.mock.calls.map(([url]) => url as string);
+    expect(urls).not.toContain('https://hooks.example.com/alert');
+  });
+});

@@ -30,7 +30,13 @@ export interface DnsCheckRequest extends CheckRequestBase {
   expectedValues?: string[];
 }
 
-export type CheckRequest = HttpCheckRequest | TcpCheckRequest | DnsCheckRequest;
+export interface SslCheckRequest extends CheckRequestBase {
+  type: 'ssl';
+  port: number;
+  warnDaysBeforeExpiry: number;
+}
+
+export type CheckRequest = HttpCheckRequest | TcpCheckRequest | DnsCheckRequest | SslCheckRequest;
 
 export type CheckResult = {
   name: string;

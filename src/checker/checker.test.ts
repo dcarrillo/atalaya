@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { Config } from '../config/types.js';
-import type { HttpCheckRequest } from '../types.js';
+import type { HttpCheckRequest, SslCheckRequest } from '../types.js';
 import { prepareChecks } from './checker.js';
 
 describe('prepareChecks', () => {
@@ -157,5 +157,44 @@ describe('prepareChecks', () => {
     const httpCheck = checks[0] as HttpCheckRequest;
 
     expect(httpCheck.headers).toBeUndefined();
+  });
+
+  it('maps ssl monitors to ssl check requests', () => {
+    const config: Config = {
+      settings: {
+        defaultRetries: 0,
+        defaultRetryDelayMs: 1000,
+        defaultTimeoutMs: 5000,
+        defaultFailureThreshold: 1,
+      },
+      incidents: [],
+      alerts: [],
+      monitors: [
+        {
+          name: 'example-cert',
+          type: 'ssl',
+          target: 'https://example.com',
+          port: 8443,
+          warnDaysBeforeExpiry: 30,
+          timeoutMs: 5000,
+          retries: 0,
+          retryDelayMs: 1000,
+          failureThreshold: 1,
+          alerts: [],
+        },
+      ],
+    };
+
+    const checks = prepareChecks(config);
+    const sslCheck = checks[0] as SslCheckRequest;
+
+    expect(checks).toHaveLength(1);
+    expect(sslCheck).toMatchObject({
+      name: 'example-cert',
+      type: 'ssl',
+      target: 'https://example.com',
+      port: 8443,
+      warnDaysBeforeExpiry: 30,
+    });
   });
 });

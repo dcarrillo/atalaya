@@ -67,7 +67,13 @@ export interface DnsMonitor extends MonitorBase {
   expectedValues: string[];
 }
 
-export type Monitor = HttpMonitor | TcpMonitor | DnsMonitor;
+export interface SslMonitor extends MonitorBase {
+  type: 'ssl';
+  port: number;
+  warnDaysBeforeExpiry: number;
+}
+
+export type Monitor = HttpMonitor | TcpMonitor | DnsMonitor | SslMonitor;
 
 export type Config = {
   settings: Settings;
@@ -105,6 +111,8 @@ export type RawYamlConfig = {
     headers?: Record<string, string>;
     record_type?: string;
     expected_values?: string[];
+    port?: number;
+    warn_days_before_expiry?: number;
     timeout_ms?: number;
     retries?: number;
     retry_delay_ms?: number;

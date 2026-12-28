@@ -8,6 +8,14 @@ export class RegionalChecker extends DurableObject {
   async runCheck(check: CheckRequest): Promise<CheckResult> {
     console.info(JSON.stringify({ event: 'regional_check_run', monitor: check.name }));
 
+    if (check.type === 'ssl') {
+      // SSL checks target a fixed external endpoint and never run through the
+      // regional Durable Object (see executeCheck in src/index.ts). Throw
+      // outside the try so the caller falls back to a local check instead of
+      // reporting a false outage.
+      throw new Error('SSL checks cannot run regionally');
+    }
+
     try {
       // Execute the check locally in this Durable Object's region
       switch (check.type) {

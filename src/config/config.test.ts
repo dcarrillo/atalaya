@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { parseConfig } from './config.js';
 
 describe('parseConfig', () => {
@@ -401,5 +401,100 @@ incidents:
   it('defaults incidents to empty array', () => {
     const config = parseConfig('monitors: []');
     expect(config.incidents).toEqual([]);
+  });
+
+  it('parses ssl monitors with defaults', () => {
+    const config = parseConfig(`
+monitors:
+  - name: "example-cert"
+    type: ssl
+    target: "https://example.com"
+`);
+
+    expect(config.monitors).toHaveLength(1);
+    expect(config.monitors[0]).toMatchObject({
+      name: 'example-cert',
+      type: 'ssl',
+      target: 'https://example.com',
+      port: 443,
+      warnDaysBeforeExpiry: 14,
+    });
+  });
+
+  it('parses ssl monitor overrides', () => {
+    const config = parseConfig(`
+monitors:
+  - name: "example-cert"
+    type: ssl
+    target: "example.com"
+    port: 8443
+    warn_days_before_expiry: 30
+`);
+
+    expect(config.monitors[0]).toMatchObject({
+      type: 'ssl',
+      port: 8443,
+      warnDaysBeforeExpiry: 30,
+    });
+  });
+
+  it('falls back to defaults for invalid ssl port and warning window', () => {
+    const config = parseConfig(`
+monitors:
+  - name: "bad-port"
+    type: ssl
+    target: "example.com"
+    port: 70000
+    warn_days_before_expiry: -5
+`);
+
+    expect(config.monitors[0]).toMatchObject({
+      type: 'ssl',
+      port: 443,
+      warnDaysBeforeExpiry: 14,
+    });
+  });
+
+  it.each([
+    ['https://example.com:8443', 8443],
+    ['example.com:8443', 8443],
+  ])('derives the ssl port from target %s when port is omitted', (target, expectedPort) => {
+    const config = parseConfig(`
+monitors:
+  - name: "cert"
+    type: ssl
+    target: "${target}"
+`);
+
+    expect(config.monitors[0]).toMatchObject({ type: 'ssl', port: expectedPort });
+  });
+
+  it('prefers the explicit ssl port over the target port', () => {
+    const config = parseConfig(`
+monitors:
+  - name: "cert"
+    type: ssl
+    target: "https://example.com:8443"
+    port: 443
+`);
+
+    expect(config.monitors[0]).toMatchObject({ type: 'ssl', port: 443 });
+  });
+
+  it('warns and clears region on ssl monitors', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const config = parseConfig(`
+monitors:
+  - name: "cert"
+    type: ssl
+    target: "example.com"
+    region: "weur"
+`);
+
+    expect(config.monitors[0].region).toBeUndefined();
+    expect(warn).toHaveBeenCalledWith(
+      JSON.stringify({ event: 'unsupported_ssl_region', region: 'weur', monitor: 'cert' })
+    );
+    warn.mockRestore();
   });
 });

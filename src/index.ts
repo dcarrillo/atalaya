@@ -3,6 +3,7 @@ import { handleAggregation } from './aggregation.js';
 import { executeDnsCheck } from './checks/dns.js';
 import { executeHttpCheck } from './checks/http.js';
 import { executeTcpCheck } from './checks/tcp.js';
+import { executeSslCheck } from './checks/ssl.js';
 import { parseConfig } from './config/index.js';
 import { prepareChecks } from './checker/index.js';
 import { processResults } from './processor/index.js';
@@ -14,7 +15,11 @@ import { isBlockedURL } from './utils/ssrf.js';
 import type { Env } from './types.js';
 import type { CheckRequest } from './checker/types.js';
 import type { AlertCall, CheckResult } from './processor/types.js';
-import type { Config, EmailAlert, WebhookAlert } from './config/types.js';
+import type { Config, EmailAlert, Monitor, WebhookAlert } from './config/types.js';
+
+const AGGREGATION_CRON = '0 * * * *';
+const CHECK_CRON = '* * * * *';
+const SSL_CHECK_CRON = '15 3 * * *';
 
 const worker = {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
@@ -69,38 +74,38 @@ const worker = {
   },
 
   async scheduled(event: ScheduledController, env: Env, _: ExecutionContext): Promise<void> {
-    if (event.cron === '0 * * * *') {
+    if (event.cron === AGGREGATION_CRON) {
       await handleAggregation(env);
       return;
+    }
+
+    if (event.cron !== CHECK_CRON && event.cron !== SSL_CHECK_CRON) {
+      console.warn(JSON.stringify({ event: 'unrecognized_cron', cron: event.cron }));
     }
 
     try {
       const configYaml = interpolateSecrets(env.MONITORS_CONFIG, env);
       const config = parseConfig(configYaml);
 
-      const checks = prepareChecks(config);
-
-      if (checks.length === 0) {
+      if (config.monitors.length === 0) {
         console.warn(JSON.stringify({ event: 'no_monitors_configured' }));
         return;
       }
 
-      const results = await executeAllChecks(checks, env);
+      if (event.cron === SSL_CHECK_CRON) {
+        // SSL certificate checks run on a dedicated daily cron, not every minute.
+        await runChecks(
+          config.monitors.filter(m => m.type === 'ssl'),
+          config,
+          env
+        );
+        return;
+      }
 
-      const states = await getMonitorStates(env.DB);
-      const actions = processResults(results, states, config);
-
-      await writeCheckResults(env.DB, actions.dbWrites);
-      await updateMonitorStates(env.DB, actions.stateUpdates);
-
-      await dispatchAlerts(actions.alerts, config, env);
-
-      console.info(
-        JSON.stringify({
-          event: 'scheduled_complete',
-          checks: checks.length,
-          alerts: actions.alerts.length,
-        })
+      await runChecks(
+        config.monitors.filter(m => m.type !== 'ssl'),
+        config,
+        env
       );
     } catch (error) {
       console.error(
@@ -115,6 +120,32 @@ const worker = {
 } satisfies ExportedHandler<Env>;
 
 export default worker;
+
+async function runChecks(monitors: Monitor[], config: Config, env: Env): Promise<void> {
+  const checks = prepareChecks({ ...config, monitors });
+
+  if (checks.length === 0) {
+    return;
+  }
+
+  const results = await executeAllChecks(checks, env);
+
+  const states = await getMonitorStates(env.DB);
+  const actions = processResults(results, states, config);
+
+  await writeCheckResults(env.DB, actions.dbWrites);
+  await updateMonitorStates(env.DB, actions.stateUpdates);
+
+  await dispatchAlerts(actions.alerts, config, env);
+
+  console.info(
+    JSON.stringify({
+      event: 'scheduled_complete',
+      checks: checks.length,
+      alerts: actions.alerts.length,
+    })
+  );
+}
 
 async function dispatchAlerts(alerts: AlertCall[], config: Config, env: Env): Promise<void> {
   const definitions = new Map(config.alerts.map(definition => [definition.name, definition]));
@@ -173,10 +204,20 @@ async function sendEmailAlerts(
 
 async function executeAllChecks(checks: CheckRequest[], env: Env): Promise<CheckResult[]> {
   const promises = checks.map(async check => executeCheck(check, env));
-  return Promise.all(promises);
+  const results = await Promise.all(promises);
+  const skipped = results.filter(result => result === null).length;
+  if (skipped > 0) {
+    console.warn(JSON.stringify({ event: 'checks_skipped', skipped }));
+  }
+  return results.filter((result): result is CheckResult => result !== null);
 }
 
-async function executeCheck(check: CheckRequest, env: Env): Promise<CheckResult> {
+async function executeCheck(check: CheckRequest, env: Env): Promise<CheckResult | null> {
+  // SSL checks use a fixed external endpoint; regional routing does not apply.
+  if (check.type === 'ssl') {
+    return executeLocalCheck(check);
+  }
+
   // If region is specified and we have Durable Object binding, run check from that region
   if (check.region && env.REGIONAL_CHECKER_DO) {
     try {
@@ -234,7 +275,7 @@ async function executeCheck(check: CheckRequest, env: Env): Promise<CheckResult>
   }
 }
 
-async function executeLocalCheck(check: CheckRequest): Promise<CheckResult> {
+async function executeLocalCheck(check: CheckRequest): Promise<CheckResult | null> {
   console.info(JSON.stringify({ event: 'local_check_start', monitor: check.name }));
   switch (check.type) {
     case 'http': {
@@ -247,6 +288,10 @@ async function executeLocalCheck(check: CheckRequest): Promise<CheckResult> {
 
     case 'dns': {
       return executeDnsCheck(check);
+    }
+
+    case 'ssl': {
+      return executeSslCheck(check);
     }
   }
 }

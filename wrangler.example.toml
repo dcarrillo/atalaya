@@ -13,7 +13,7 @@ binding = "ASSETS"
 run_worker_first = true
 
 [triggers]
-crons = ["* * * * *", "0 * * * *"]
+crons = ["* * * * *", "0 * * * *", "15 3 * * *"]
 
 [[d1_databases]]
 binding = "DB"
@@ -152,6 +152,20 @@ monitors:
     expected_body_contains: '"status":"healthy"' # Check JSON response contains healthy status
     headers:
       Content-Type: "application/json"
+    alerts: ["default"]
+
+  # SSL certificate expiry check via Domainee (runs once per day on the "15 3 * * *" cron).
+  # The "15 3 * * *" trigger must also be present in your wrangler.toml [triggers] crons;
+  # without it, SSL monitors never run.
+  # Free API: 30 req/min, 500 req/day per IP; no signup required.
+  # `target` may be a URL or a bare hostname. `region` is not supported for SSL.
+  - name: "example-com-cert"
+    type: ssl
+    target: "https://example.com"
+    port: 443
+    warn_days_before_expiry: 14
+    retries: 0
+    failure_threshold: 1
     alerts: ["default"]
 """
 
