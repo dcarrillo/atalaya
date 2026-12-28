@@ -36,6 +36,7 @@ __ ,--~'                  ~~----____
 ## Features
 
 - HTTP/HTTPs, TCP, and DNS monitoring.
+- TLS certificate expiry monitoring via [Domainee](https://domainee.dev/free-apis/ssl-certificate-checker), checked once per day.
 - Regional monitoring from specific Cloudflare locations.
 - Configurable retries with immediate retry on failure.
 - Configurable failure thresholds before alerting.
@@ -64,6 +65,9 @@ pnpm dev:pages
 
 # Trigger cron manually
 curl "http://localhost:8787/__scheduled?cron=*+*+*+*+*"
+
+# Trigger daily SSL certificate checks manually
+curl "http://localhost:8787/__scheduled?cron=15+3+*+*+*"
 ```
 
 ### Testing
@@ -85,7 +89,7 @@ pnpm check:pages        # pages (astro check + tsc + lint)
 
 ## TODO
 
-- [x] Add support for TLS checks (certificate validity, expiration). Apparently, the Workers API does not support certificate data access, even at the socket level. An external service may be required.
+- [x] Add support for TLS certificate expiry checks via the Domainee API.
 - [x] Refine the status page to look... well... less AI-generated.
 - [x] Per-monitor maintenance windows
 - [x] Initial support for incident management (manual status overrides).
