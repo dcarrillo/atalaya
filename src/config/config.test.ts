@@ -402,4 +402,56 @@ incidents:
     const config = parseConfig('monitors: []');
     expect(config.incidents).toEqual([]);
   });
+
+  it('parses ssl monitors with defaults', () => {
+    const config = parseConfig(`
+monitors:
+  - name: "example-cert"
+    type: ssl
+    target: "https://example.com"
+`);
+
+    expect(config.monitors).toHaveLength(1);
+    expect(config.monitors[0]).toMatchObject({
+      name: 'example-cert',
+      type: 'ssl',
+      target: 'https://example.com',
+      port: 443,
+      warnDaysBeforeExpiry: 14,
+    });
+  });
+
+  it('parses ssl monitor overrides', () => {
+    const config = parseConfig(`
+monitors:
+  - name: "example-cert"
+    type: ssl
+    target: "example.com"
+    port: 8443
+    warn_days_before_expiry: 30
+`);
+
+    expect(config.monitors[0]).toMatchObject({
+      type: 'ssl',
+      port: 8443,
+      warnDaysBeforeExpiry: 30,
+    });
+  });
+
+  it('falls back to defaults for invalid ssl port and warning window', () => {
+    const config = parseConfig(`
+monitors:
+  - name: "bad-port"
+    type: ssl
+    target: "example.com"
+    port: 70000
+    warn_days_before_expiry: -5
+`);
+
+    expect(config.monitors[0]).toMatchObject({
+      type: 'ssl',
+      port: 443,
+      warnDaysBeforeExpiry: 14,
+    });
+  });
 });

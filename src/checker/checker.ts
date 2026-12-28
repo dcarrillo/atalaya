@@ -37,6 +37,15 @@ export function prepareChecks(config: Config): CheckRequest[] {
         };
       }
 
+      case 'ssl': {
+        return {
+          ...base,
+          type: m.type,
+          port: m.port,
+          warnDaysBeforeExpiry: m.warnDaysBeforeExpiry,
+        };
+      }
+
       default: {
         const _exhaustive: never = m;
         throw new Error(`Unknown monitor type: ${String(_exhaustive)}`);

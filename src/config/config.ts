@@ -1,6 +1,14 @@
 import yaml from 'js-yaml';
 import { isValidRegion } from '../utils/region.js';
-import type { Config, RawYamlConfig, Settings, Alert, Monitor, Incident } from './types.js';
+import type {
+  Config,
+  RawYamlConfig,
+  Settings,
+  Alert,
+  Monitor,
+  Incident,
+  SslMonitor,
+} from './types.js';
 
 const envVarRegex = /\$\{([^\}]+)\}/gv;
 const emailAddressPattern = /^[^\s\p{C}@<>,;:"()[\]\\]+@[^\s\p{C}@<>,;:"()[\]\\]+$/u;
@@ -133,7 +141,7 @@ function applyDefaults(raw: RawYamlConfig): Config {
         : undefined,
     };
 
-    const type = (m.type as 'http' | 'tcp' | 'dns') ?? 'http';
+    const type = (m.type as 'http' | 'tcp' | 'dns' | 'ssl') ?? 'http';
 
     switch (type) {
       case 'http': {
@@ -158,6 +166,15 @@ function applyDefaults(raw: RawYamlConfig): Config {
           recordType: m.record_type ?? '',
           expectedValues: m.expected_values ?? [],
         };
+      }
+
+      case 'ssl': {
+        return {
+          ...base,
+          type,
+          port: validPort(m.port, m.name),
+          warnDaysBeforeExpiry: validWarnDays(m.warn_days_before_expiry, m.name),
+        } satisfies SslMonitor;
       }
 
       default: {
@@ -186,6 +203,28 @@ function applyDefaults(raw: RawYamlConfig): Config {
     .toSorted((a, b) => Date.parse(b.time) - Date.parse(a.time));
 
   return { settings, alerts, monitors, incidents };
+}
+
+function validPort(port: number | undefined, monitorName: string | undefined): number {
+  if (port === undefined) {
+    return 443;
+  }
+  if (!Number.isInteger(port) || port <= 0 || port > 65_535) {
+    console.warn(JSON.stringify({ event: 'invalid_ssl_port', port, monitor: monitorName }));
+    return 443;
+  }
+  return port;
+}
+
+function validWarnDays(value: number | undefined, monitorName: string | undefined): number {
+  if (value === undefined) {
+    return 14;
+  }
+  if (!Number.isFinite(value) || value < 0) {
+    console.warn(JSON.stringify({ event: 'invalid_ssl_warn_days', value, monitor: monitorName }));
+    return 14;
+  }
+  return value;
 }
 
 export function parseConfig(yamlContent: string, env?: Record<string, string | undefined>): Config {

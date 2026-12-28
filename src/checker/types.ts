@@ -1,1 +1,7 @@
-export type { CheckRequest, HttpCheckRequest, TcpCheckRequest, DnsCheckRequest } from '../types.js';
+export type {
+  CheckRequest,
+  HttpCheckRequest,
+  TcpCheckRequest,
+  DnsCheckRequest,
+  SslCheckRequest,
+} from '../types.js';

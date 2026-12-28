@@ -22,6 +22,12 @@ export class RegionalChecker extends DurableObject {
         case 'dns': {
           return await executeDnsCheck(check);
         }
+
+        case 'ssl': {
+          // SSL checks target a fixed external endpoint and never run through
+          // the regional Durable Object (see executeCheck in src/index.ts).
+          throw new Error('SSL checks cannot run regionally');
+        }
       }
 
       // This should never happen due to TypeScript type checking
