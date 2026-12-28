@@ -37,8 +37,8 @@ export async function executeSslCheck(check: SslCheckRequest): Promise<CheckResu
   const { hostname } = parsedTarget;
 
   const endpoint =
-    `https://api.domainee.dev/v1/tools/ssl-check` +
-    `?host=${encodeURIComponent(hostname)}&port=${check.port}`;
+    `https://api.domainee.dev/v1/tools/ssl-check?host=` +
+    `${encodeURIComponent(hostname)}:${check.port}`;
 
   for (let i = 0; i <= check.retries; i++) {
     attempts++;

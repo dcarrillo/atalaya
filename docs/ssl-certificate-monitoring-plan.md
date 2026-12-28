@@ -89,7 +89,7 @@ Behavior:
    - If it parses as a URL (`new URL`), use `url.hostname`.
    - Otherwise use the raw value as hostname.
    - Reject obviously-invalid hosts (empty, contains spaces/scheme leftovers). This host is passed to Domainee, which does the actual connection, so there is no SSRF surface in the Worker itself.
-2. Build `https://api.domainee.dev/v1/tools/ssl-check?host=<hostname>&port=<port>`.
+2. Build `https://api.domainee.dev/v1/tools/ssl-check?host=<hostname>:<port>` (Domainee takes the port inside the `host` parameter; there is no separate `port` query parameter).
 3. `fetch` with an `AbortController` timeout (`check.timeoutMs`) and up to `check.retries` attempts (recommended `retries: 0` for SSL).
 4. Parse `{ ok, data }`:
    - `data.expired: boolean`

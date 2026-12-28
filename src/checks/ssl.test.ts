@@ -169,7 +169,7 @@ describe('executeSslCheck', () => {
     );
 
     expect(fetch).toHaveBeenCalledWith(
-      'https://api.domainee.dev/v1/tools/ssl-check?host=example.com&port=8443',
+      'https://api.domainee.dev/v1/tools/ssl-check?host=example.com:8443',
       expect.objectContaining({ signal: expect.anything() })
     );
   });
@@ -182,7 +182,7 @@ describe('executeSslCheck', () => {
     await executeSslCheck(createCheckRequest({ target: 'sub.example.com' }));
 
     expect(fetch).toHaveBeenCalledWith(
-      'https://api.domainee.dev/v1/tools/ssl-check?host=sub.example.com&port=443',
+      'https://api.domainee.dev/v1/tools/ssl-check?host=sub.example.com:443',
       expect.anything()
     );
   });
@@ -195,7 +195,7 @@ describe('executeSslCheck', () => {
     await executeSslCheck(createCheckRequest({ target: 'example.com:8443', port: 8443 }));
 
     expect(fetch).toHaveBeenCalledWith(
-      'https://api.domainee.dev/v1/tools/ssl-check?host=example.com&port=8443',
+      'https://api.domainee.dev/v1/tools/ssl-check?host=example.com:8443',
       expect.anything()
     );
   });

@@ -527,7 +527,7 @@ Expected 2xx/3xx status, got 503
 
 describe('scheduled SSL check routing', () => {
   const SSL_CRON = '15 3 * * *';
-  const DOMAINEE_URL = 'https://api.domainee.dev/v1/tools/ssl-check?host=cert.example.com&port=443';
+  const DOMAINEE_URL = 'https://api.domainee.dev/v1/tools/ssl-check?host=cert.example.com:443';
 
   const config = `
 settings:
